@@ -697,18 +697,32 @@ static int vhost_vdpa_init(struct vhost_dev *dev, void *opaque, Error **errp)
 static void vhost_vdpa_host_notifier_uninit(struct vhost_dev *dev,
                                             int queue_index)
 {
-    size_t page_size = qemu_real_host_page_size();
     struct vhost_vdpa *v = dev->opaque;
     VirtIODevice *vdev = dev->vdev;
     VhostVDPAHostNotifier *n;
 
     n = &v->notifier[queue_index];
 
-    if (n->addr) {
+    if (n->enabled) {
         virtio_queue_set_host_notifier_mr(vdev, queue_index, &n->mr, false);
         object_unparent(OBJECT(&n->mr));
-        munmap(n->addr, page_size);
-        n->addr = NULL;
+        n->enabled = false;
+    }
+}
+
+static void vhost_vdpa_host_notifiers_free(struct vhost_dev *dev)
+{
+    size_t page_size = qemu_real_host_page_size();
+    struct vhost_vdpa *v = dev->opaque;
+    VhostVDPAHostNotifier *n;
+    int i;
+    
+    for (i = dev->vq_index; i < dev->vq_index + dev->nvqs; i++) {
+        n = &v->notifier[i];
+        if (!n->addr) {
+            munmap(n->addr, page_size);
+            n->addr = NULL;
+        }
     }
 }
 
@@ -719,17 +733,21 @@ static int vhost_vdpa_host_notifier_init(struct vhost_dev *dev, int queue_index)
     VirtIODevice *vdev = dev->vdev;
     VhostVDPAHostNotifier *n;
     int fd = v->device_fd;
-    void *addr;
+    void *addr = NULL;
     char *name;
 
     vhost_vdpa_host_notifier_uninit(dev, queue_index);
 
     n = &v->notifier[queue_index];
 
-    addr = mmap(NULL, page_size, PROT_WRITE, MAP_SHARED, fd,
-                queue_index * page_size);
-    if (addr == MAP_FAILED) {
-        goto err;
+    if (!n->addr) {
+        addr = mmap(NULL, page_size, PROT_WRITE, MAP_SHARED, fd,
+                    queue_index * page_size);
+        if (addr == MAP_FAILED) {
+            goto err;
+        }
+    } else {
+        addr = n->addr;
     }
 
     name = g_strdup_printf("vhost-vdpa/host-notifier@%p mmaps[%d]",
@@ -740,10 +758,13 @@ static int vhost_vdpa_host_notifier_init(struct vhost_dev *dev, int queue_index)
 
     if (virtio_queue_set_host_notifier_mr(vdev, queue_index, &n->mr, true)) {
         object_unparent(OBJECT(&n->mr));
-        munmap(addr, page_size);
         goto err;
     }
-    n->addr = addr;
+
+    if (!n->addr) {
+        n->addr = addr;
+    }
+    n->enabled = true;
 
     return 0;
 
@@ -823,6 +844,7 @@ static int vhost_vdpa_cleanup(struct vhost_dev *dev)
         v->listener->registered = false;
     }
     vhost_vdpa_svq_cleanup(dev);
+    vhost_vdpa_host_notifiers_free(dev);
 
     dev->opaque = NULL;
 

@@ -28,6 +28,7 @@
 typedef struct VhostVDPAHostNotifier {
     MemoryRegion mr;
     void *addr;
+    bool enabled;
 } VhostVDPAHostNotifier;
 
 typedef struct vhost_vdpa_listener VhostVDPAMemoryListener;
