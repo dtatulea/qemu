@@ -932,7 +932,8 @@ static int vhost_vdpa_set_backend_cap(struct vhost_dev *dev)
         0x1ULL << VHOST_BACKEND_F_SUSPEND |
         0x1ULL << VHOST_BACKEND_F_RESUME |
         0x1ULL << VHOST_BACKEND_F_DESC_ASID |
-        0x1ULL << VHOST_BACKEND_F_IOTLB_PERSIST;
+        0x1ULL << VHOST_BACKEND_F_IOTLB_PERSIST |
+        0x1ULL << VHOST_BACKEND_F_GROUP_ASID_AFTER_DRIVER_OK;
     int r;
 
     if (vhost_vdpa_call(dev, VHOST_GET_BACKEND_FEATURES, &features)) {
